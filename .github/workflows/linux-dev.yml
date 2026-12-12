@@ -1,0 +1,256 @@
+# Proof only: the emitted Bevy game's development path on Linux, in the
+# flake's dev shell, on the organisation's Linux runner. np check's Rust
+# steps run by their commands; the tests pass, the drawing test on Mesa's
+# lavapipe; the window opens under Xvfb; the headless server answers the Bevy
+# Remote Protocol; and np up's web chain builds, binds and serves the page.
+# np itself does not run here.
+name: Linux dev
+
+on:
+    push:
+
+permissions:
+    contents: read
+
+jobs:
+    linux-dev:
+        runs-on: ${{ vars.NP_LINUX_RUNNER }}
+        timeout-minutes: 120
+        defaults:
+            run:
+                # Every step runs in the dev shell unless it says otherwise.
+                shell: nix develop --command bash -euo pipefail {0}
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Free disk
+              shell: bash
+              run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+            # The Nix configuration: nix-community.cachix.org for fenix's prebuilt
+            # Rust toolchain, and the cache the `NP_NIX_CACHE` variable names, if any.
+            # With the cache secrets, the Nix daemon (root) reads the cache with that token
+            # and a post-build hook signs and uploads every path the job builds, the
+            # compiled dependencies included, so later runs fetch them.
+            - name: Configure Nix and its caches
+              id: nix
+              shell: bash
+              env:
+                  NIX_CACHE: ${{ vars.NP_NIX_CACHE }}
+                  NIX_CACHE_PUBLIC_KEY: ${{ vars.NP_NIX_CACHE_PUBLIC_KEY }}
+                  ACCESS_KEY_ID: ${{ secrets.NP_NIX_CACHE_ACCESS_KEY_ID }}
+                  SECRET_ACCESS_KEY: ${{ secrets.NP_NIX_CACHE_SECRET_ACCESS_KEY }}
+                  SIGNING_KEY: ${{ secrets.NP_NIX_CACHE_SIGNING_KEY }}
+              run: |
+                  set -euo pipefail
+
+                  substituters=https://nix-community.cachix.org
+                  keys=nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=
+                  hook=""
+
+                  if [ -n "$NIX_CACHE" ]; then
+                    if [ -z "$NIX_CACHE_PUBLIC_KEY" ]; then
+                      echo "NP_NIX_CACHE is set without NP_NIX_CACHE_PUBLIC_KEY" >&2
+                      exit 1
+                    fi
+                    substituters="$substituters $NIX_CACHE"
+                    keys="$keys $NIX_CACHE_PUBLIC_KEY"
+
+                    if [ -n "$ACCESS_KEY_ID" ] && [ -n "$SECRET_ACCESS_KEY" ]; then
+                      root_home=$(eval echo ~root)
+                      sudo install -d -m 700 "$root_home/.aws"
+                      printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+                        "$ACCESS_KEY_ID" "$SECRET_ACCESS_KEY" | sudo tee "$root_home/.aws/credentials" > /dev/null
+                      sudo chmod 600 "$root_home/.aws/credentials"
+
+                      if [ -n "$SIGNING_KEY" ]; then
+                        case "$NIX_CACHE" in
+                          *\?*) separator='&' ;;
+                          *) separator='?' ;;
+                        esac
+                        sudo install -d -m 755 /etc/nix
+                        printf '%s' "$SIGNING_KEY" | sudo tee /etc/nix/cache-signing-key > /dev/null
+                        sudo chmod 600 /etc/nix/cache-signing-key
+                        # The hook expands OUT_PATHS when it runs, not now.
+                        # shellcheck disable=SC2016
+                        printf '#!/bin/sh\nset -eu\n[ -n "${OUT_PATHS:-}" ] || exit 0\nexec /nix/var/nix/profiles/default/bin/nix copy --to %s $OUT_PATHS\n' \
+                          "'$NIX_CACHE${separator}compression=zstd&secret-key=/etc/nix/cache-signing-key'" \
+                          | sudo tee /etc/nix/upload-to-cache > /dev/null
+                        sudo chmod 755 /etc/nix/upload-to-cache
+                        hook=/etc/nix/upload-to-cache
+                      fi
+                    fi
+                  fi
+
+                  {
+                    echo 'conf<<NIX_CONF'
+                    echo 'experimental-features = nix-command flakes'
+                    echo "extra-substituters = $substituters"
+                    echo "extra-trusted-public-keys = $keys"
+                    if [ -n "$hook" ]; then
+                      echo "post-build-hook = $hook"
+                    fi
+                    echo 'NIX_CONF'
+                  } >> "$GITHUB_OUTPUT"
+            - uses: cachix/install-nix-action@v31
+              with:
+                  extra_nix_config: ${{ steps.nix.outputs.conf }}
+
+            - name: Xvfb and xdotool
+              shell: bash
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends xvfb xdotool
+
+            - name: Dev shell
+              run: |
+                  cargo --version
+                  wasm-bindgen --version
+                  static-web-server --version
+                  cargo-shear --version
+                  echo "NP_WINDOW_RUN_ENV=$NP_WINDOW_RUN_ENV"
+
+            # np check's Rust steps, in its order, by their commands.
+            - name: Format
+              run: cargo fmt --all --check
+
+            - name: Clippy, workspace
+              run: cargo clippy --workspace --all-features --all-targets -- -D warnings
+
+            - name: Check, workspace
+              run: cargo check --workspace --all-features
+
+            - name: Clippy, web dev
+              run: cargo clippy --package game --bin game --target wasm32-unknown-unknown --profile bevy-web-dev --no-default-features --features dev -- -D warnings
+
+            - name: Clippy, web release
+              run: cargo clippy --package game --bin game --target wasm32-unknown-unknown --profile bevy-web-release --no-default-features -- -D warnings
+
+            - name: Clippy, native release
+              run: cargo clippy --package game --bin game --profile bevy-release --no-default-features -- -D warnings
+
+            - name: Unused dependencies
+              run: cargo-shear --locked
+
+            - name: Tests
+              run: |
+                  # The window run environment, as np applies it to the tests:
+                  # Mesa's lavapipe for the drawing test.
+                  eval "$(jq -r 'to_entries[] | "export \(.key)=\(.value | @sh)"' <<< "$NP_WINDOW_RUN_ENV")"
+                  cargo test --workspace --all-features --no-fail-fast
+
+            - name: Server answers rpc.discover
+              run: |
+                  eval "$(jq -r 'to_entries[] | "export \(.key)=\(.value | @sh)"' <<< "$NP_WINDOW_RUN_ENV")"
+                  features=dynamic_linking,headless,remote
+                  cargo build --package game --bin game_server --profile bevy-dev --features "$features"
+                  cargo run --package game --bin game_server --profile bevy-dev --features "$features" > server.log 2>&1 &
+                  reply=
+                  for _ in $(seq 60); do
+                      if reply=$(curl -sf -X POST -H 'content-type: application/json' \
+                          -d '{"jsonrpc":"2.0","id":1,"method":"rpc.discover"}' http://127.0.0.1:15702); then
+                          break
+                      fi
+                      sleep 1
+                  done
+                  pkill -f target/bevy-dev/game_server || true
+                  cat server.log
+                  jq -e '.result.methods | length > 0' <<< "$reply"
+
+            # Xvfb runs with the runner's own libraries, outside the dev shell;
+            # it stays up for the rest of the job on display :99.
+            - name: Xvfb on :99
+              shell: bash
+              run: |
+                  Xvfb :99 -screen 0 1280x720x24 -nolisten tcp > xvfb.log 2>&1 &
+                  pid=$!
+                  for _ in $(seq 10); do
+                      if [ -S /tmp/.X11-unix/X99 ] || ! kill -0 "$pid" 2> /dev/null; then break; fi
+                      sleep 1
+                  done
+                  if ! kill -0 "$pid" 2> /dev/null || [ ! -S /tmp/.X11-unix/X99 ]; then
+                      echo "Xvfb did not start on :99 within 10 s; its log:"
+                      cat xvfb.log
+                      exit 1
+                  fi
+                  echo "DISPLAY=:99" >> "$GITHUB_ENV"
+
+            # The window as np up runs it: bevy-dev with dynamic linking, under
+            # the window run environment. Built first, so the 20 s count the
+            # start alone.
+            - name: Window opens under Xvfb
+              run: |
+                  trap 'echo "failed with exit $?: $BASH_COMMAND"' ERR
+                  features=dynamic_linking
+                  cargo build --package game --bin game --profile bevy-dev --features "$features"
+                  (
+                      eval "$(jq -r 'to_entries[] | "export \(.key)=\(.value | @sh)"' <<< "$NP_WINDOW_RUN_ENV")"
+                      exec cargo run --package game --bin game --profile bevy-dev --features "$features"
+                  ) > window.log 2>&1 &
+                  found=
+                  for second in $(seq 20); do
+                      if xdotool search --class "^game$" > /dev/null; then
+                          found=$second
+                          break
+                      fi
+                      sleep 1
+                  done
+                  sleep 5
+                  alive=
+                  if pgrep -f target/bevy-dev/game > /dev/null; then alive=yes; fi
+                  pkill -f target/bevy-dev/game || true
+                  echo "--- window.log"
+                  cat window.log
+                  if [ -z "$found" ]; then
+                      echo "no window of class game within 20 s; the windows on :99:"
+                      for window in $(xdotool search --name '' 2> /dev/null); do
+                          echo "$window $(xdotool getwindowname "$window" 2> /dev/null)"
+                      done
+                      echo "--- xvfb.log"
+                      cat xvfb.log
+                      exit 1
+                  fi
+                  echo "window of class game found after ${found} s"
+                  if [ -z "$alive" ]; then echo "the game had exited within 5 s of its window opening"; exit 1; fi
+                  if grep -F "panicked at" window.log; then echo "the game panicked"; exit 1; fi
+                  if grep -F "ERROR" window.log; then echo "the game logged an ERROR line"; exit 1; fi
+
+            # np up's web chain for desktop/game/web, as it plans it: build,
+            # clear the folder, bind, copy the page and the assets, serve on
+            # GAME_URL's port under np's static-web-server config.
+            - name: Web build, bound and served
+              run: |
+                  trap 'echo "failed with exit $?: $BASH_COMMAND"; cat web.log 2> /dev/null || true' ERR
+                  out=.noosphere/runtime/web/game
+                  port=$(sed -n 's|^GAME_URL=http://127.0.0.1:\([0-9]*\)$|\1|p' .env.example)
+                  cargo build --package game --bin game --target wasm32-unknown-unknown --profile bevy-web-dev --no-default-features --features dev
+                  locked=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+                  test "$(wasm-bindgen --version)" = "wasm-bindgen $locked"
+                  rm -rf "$out"
+                  wasm-bindgen --target web --no-typescript --out-dir "$out" --out-name game target/wasm32-unknown-unknown/bevy-web-dev/game.wasm
+                  cp -R crate/game/web/. "$out/"
+                  cp -R crate/game/assets "$out/assets"
+                  cat > .noosphere/runtime/web/game.toml <<EOF
+                  [general]
+                  host = "127.0.0.1"
+                  port = $port
+                  root = "$PWD/$out"
+                  log-level = "info"
+                  compression = false
+                  cache-control-headers = false
+
+                  [[advanced.headers]]
+                  source = "**"
+                  headers = { Cache-Control = "no-cache" }
+                  EOF
+                  static-web-server --config-file .noosphere/runtime/web/game.toml > web.log 2>&1 &
+                  for _ in $(seq 30); do
+                      if curl -sf -o /dev/null "http://127.0.0.1:$port/"; then break; fi
+                      sleep 1
+                  done
+                  curl -sf -o /dev/null -w 'page %{http_code}\n' "http://127.0.0.1:$port/"
+                  curl -sf "http://127.0.0.1:$port/" | grep -F './game.js'
+                  curl -sf -o /dev/null -D - "http://127.0.0.1:$port/game_bg.wasm" | grep -i '^content-type: application/wasm'
+                  curl -sf -o /dev/null -w 'icon %{http_code}\n' "http://127.0.0.1:$port/assets/icon.png"
+                  pkill -f 'static-web-server --config-file' || true
+                  cat web.log
