@@ -1,0 +1,64 @@
+[package]
+name = 'game'
+version = '0.1.0'
+edition = '2024'
+license = 'MIT'
+# `cargo run` runs the window; np up runs each binary by name.
+default-run = 'game'
+
+# A desktop app built with Bevy: np and forge read this table. Add
+# `identifier`, a reverse-DNS name you own, before the first release.
+[package.metadata.np.desktop]
+engine = 'bevy'
+title = 'game'
+identifier = 'dev.noosphere.bevy-game-proof-game'
+
+# The game in a window.
+[[bin]]
+name = 'game'
+path = 'src/main.rs'
+
+# The game without a window, serving the Bevy Remote Protocol on localhost:
+# `np up -p desktop/game/server`. Only development builds have it.
+[[bin]]
+name = 'game_server'
+path = 'src/bin/server.rs'
+required-features = ['headless', 'remote']
+
+# The tests step the game without a window.
+[[test]]
+name = 'game'
+required-features = ['headless']
+
+[[test]]
+name = 'draw'
+required-features = ['headless']
+
+[dependencies]
+bevy = { workspace = true, features = ['2d', 'ui', 'audio'] }
+pure.workspace = true
+
+[features]
+default = ['dev_native']
+# Development builds. A build without it is a release, which opens no console
+# window on Windows.
+dev = []
+# Development on the desktop: the headless game, remote control and asset hot
+# reload.
+dev_native = ['dev', 'headless', 'remote', 'bevy/file_watcher']
+# Bevy linked dynamically, for fast rebuilds: np up turns it on for the window
+# and the server.
+dynamic_linking = ['bevy/dynamic_linking']
+# The game without a window (`game::headless`), for the tests and the
+# server.
+headless = []
+# The Bevy Remote Protocol over HTTP on localhost, which the server serves.
+remote = ['bevy/bevy_remote']
+
+# The browser's random source, for both getrandom majors in Bevy's graph.
+[target.wasm32-unknown-unknown.dependencies]
+getrandom_03 = { package = 'getrandom', version = '0.3', features = ['wasm_js'] }
+getrandom_04 = { package = 'getrandom', version = '0.4', features = ['wasm_js'] }
+
+[lints]
+workspace = true

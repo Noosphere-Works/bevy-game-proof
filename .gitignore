@@ -1,0 +1,7 @@
+.env
+**/deploy/**/.env
+/.local/
+history.txt
+/mprocs.log
+/result
+/target/

@@ -1,0 +1,90 @@
+[workspace]
+members = ['crate/logbook', 'crate/pure', 'crate/agnostic', 'crate/game']
+resolver = '3'
+
+[workspace.package]
+version = '0.0.0'
+
+[workspace.metadata]
+name = 'bevy-game-proof'
+
+[workspace.metadata.crane]
+name = 'bevy-game-proof'
+
+[workspace.dependencies]
+logbook = { path = 'crate/logbook' }
+pure = { path = 'crate/pure' }
+anyhow = '1'
+bevy = { version = '=0.20.1', default-features = false }
+strum = { version = '0.28', features = ['derive', 'strum_macros'] }
+time = { version = '0.3', features = ['local-offset'] }
+tracing = '0.1'
+tracing-appender = '0.2'
+tracing-subscriber = { version = '0.3', features = ['env-filter'] }
+
+[workspace.lints.rust]
+# opt in per module with #[allow(unsafe_code, reason = "...")], e.g. for vendored code
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+# UM, ACTUALLY
+pedantic = { level = "deny", priority = -1 }
+# np check owns function length, from [limits] in .noosphere/protocol.toml
+too_many_lines = "allow"
+# DEVELOPING LINTS
+nursery = { level = "deny", priority = -1 }
+# DENY PANICS
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+unreachable = "deny"
+unimplemented = "deny"
+unchecked_time_subtraction = "deny"
+todo = "deny"
+string_slice = "deny"
+panic_in_result_fn = "deny"
+panic = "deny"
+exit = "deny"
+as_conversions = "deny"
+# RELIABILITY
+allow_attributes_without_reason = "deny"
+let_underscore_must_use = "deny"
+unused_result_ok = "deny"
+map_err_ignore = "deny"
+missing_assert_message = "deny"
+infinite_loop = "deny"
+
+[profile.bevy-dev]
+inherits = 'dev'
+opt-level = 1
+
+[profile.bevy-dev.package.'*']
+opt-level = 3
+
+[profile.bevy-dev.package.wgpu-types]
+debug-assertions = false
+
+[profile.bevy-web-dev]
+inherits = 'bevy-dev'
+debug = 'line-tables-only'
+
+[profile.bevy-web-dev.package.'*']
+opt-level = 3
+
+[profile.bevy-web-dev.package.wgpu-types]
+debug-assertions = false
+
+[profile.bevy-release]
+inherits = 'release'
+codegen-units = 1
+lto = 'thin'
+
+[profile.bevy-web-release]
+inherits = 'bevy-release'
+opt-level = 's'
+strip = 'debuginfo'
+
+# Bevy advises optimising dependencies in development builds; `cargo test` builds with `test`.
+[profile.test.package.'*']
+opt-level = 3

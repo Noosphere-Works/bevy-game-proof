@@ -1,0 +1,165 @@
+# Test crates may use idiomatic assert_*/unwrap/expect/panic/indexing; production
+# stays denied via [workspace.lints.clippy]. panic_in_result_fn and string_slice
+# have no *-in-tests knobs — see crate roots for cfg(test) allows.
+allow-panic-in-tests = true
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+# Each disallowed method has one sanctioned caller, which allows it with a
+# reason; tests may use them (see crate roots for cfg(test) allows).
+disallowed-methods = [
+  { path = "std::fs::write", reason = "a failed write truncates the file: write a sibling temporary, then std::fs::rename it over the file" },
+  { path = "std::fs::File::create", reason = "a failed write truncates the file: write a sibling temporary, then std::fs::rename it over the file, or use std::fs::File::create_new for a file that must not exist yet" },
+  { path = "std::process::Command::spawn", reason = "keep every child bounded: spawn it in one helper that polls std::process::Child::try_wait until a deadline and kills it there" },
+  { path = "std::process::Command::output", reason = "an unbounded wait: spawn in one helper that polls std::process::Child::try_wait until a deadline and kills the child there" },
+  { path = "std::process::Command::status", reason = "an unbounded wait: spawn in one helper that polls std::process::Child::try_wait until a deadline and kills the child there" },
+  { path = "std::process::Child::wait", reason = "an unbounded wait: poll std::process::Child::try_wait until a deadline and kill the child there, in one helper that allows this lint" },
+  { path = "std::process::Child::wait_with_output", reason = "an unbounded wait: spawn in one helper that polls std::process::Child::try_wait until a deadline and kills the child there" },
+  { path = "std::thread::sleep", reason = "poll at an interval until a std::time::Instant deadline, in one helper that allows this lint" },
+  { path = "std::sync::mpsc::channel", reason = "an unbounded queue: use std::sync::mpsc::sync_channel with a stated bound" },
+  { path = "std::path::Path::exists", reason = "folds an unreadable path into false: use std::fs::exists, which returns the error" },
+  { path = "std::path::Path::is_file", reason = "folds an unreadable path into false: use std::fs::metadata, where only NotFound means absent" },
+  { path = "std::path::Path::is_dir", reason = "folds an unreadable path into false: use std::fs::metadata, where only NotFound means absent" },
+  # The pure crate does no I/O: no clock, randomness, environment, disk,
+  # standard stream, process or thread.
+  { path = "std::time::Instant::now", reason = "reading the clock is an effect: take the time as a value from the caller" },
+  { path = "std::time::SystemTime::now", reason = "reading the clock is an effect: take the time as a value from the caller" },
+  { path = "time::OffsetDateTime::now_utc", reason = "reading the clock is an effect: take the time as a value from the caller", allow-invalid = true },
+  { path = "time::OffsetDateTime::now_local", reason = "reading the clock is an effect: take the time as a value from the caller", allow-invalid = true },
+  { path = "time::UtcOffset::current_local_offset", reason = "reading the local offset is an effect: take it as a value from the caller", allow-invalid = true },
+  { path = "rand::random", reason = "randomness is an effect: take a seed or the random value from the caller", allow-invalid = true },
+  { path = "rand::rng", reason = "randomness is an effect: take a seed or the random value from the caller", allow-invalid = true },
+  { path = "rand::thread_rng", reason = "randomness is an effect: take a seed or the random value from the caller", allow-invalid = true },
+  { path = "getrandom::fill", reason = "randomness is an effect: take a seed or the random value from the caller", allow-invalid = true },
+  { path = "getrandom::getrandom", reason = "randomness is an effect: take a seed or the random value from the caller", allow-invalid = true },
+  { path = "uuid::Uuid::new_v4", reason = "a random identifier is an effect: take the identifier from the caller", allow-invalid = true },
+  { path = "uuid::Uuid::now_v7", reason = "a time-based identifier is an effect: take the identifier from the caller", allow-invalid = true },
+  { path = "std::env::var", reason = "the environment is an effect: take the value from the caller" },
+  { path = "std::env::var_os", reason = "the environment is an effect: take the value from the caller" },
+  { path = "std::env::vars", reason = "the environment is an effect: take the values from the caller" },
+  { path = "std::env::vars_os", reason = "the environment is an effect: take the values from the caller" },
+  { path = "std::env::args", reason = "the command line is an effect: take the parsed arguments from the caller" },
+  { path = "std::env::args_os", reason = "the command line is an effect: take the parsed arguments from the caller" },
+  { path = "std::env::current_dir", reason = "the working directory is an effect: take the path from the caller" },
+  { path = "std::env::current_exe", reason = "the running binary's path is an effect: take the path from the caller" },
+  { path = "std::env::home_dir", reason = "the home directory is an effect: take the path from the caller" },
+  { path = "std::env::temp_dir", reason = "the temporary directory is an effect: take the path from the caller" },
+  { path = "std::env::set_var", reason = "changing the environment is an effect: return the change for the caller to make" },
+  { path = "std::env::remove_var", reason = "changing the environment is an effect: return the change for the caller to make" },
+  { path = "std::env::set_current_dir", reason = "changing the working directory is an effect: return the change for the caller to make" },
+  { path = "std::fs::read", reason = "reading a file is an effect: take its contents from the caller" },
+  { path = "std::fs::read_to_string", reason = "reading a file is an effect: take its contents from the caller" },
+  { path = "std::fs::read_dir", reason = "listing a directory is an effect: take the listing from the caller" },
+  { path = "std::fs::metadata", reason = "inspecting a path is an effect: take what the caller found" },
+  { path = "std::fs::symlink_metadata", reason = "inspecting a path is an effect: take what the caller found" },
+  { path = "std::fs::canonicalize", reason = "resolving a path on disk is an effect: take the resolved path from the caller" },
+  { path = "std::fs::read_link", reason = "reading a link is an effect: take its target from the caller" },
+  { path = "std::fs::exists", reason = "probing a path is an effect: take what the caller found" },
+  { path = "std::fs::create_dir", reason = "creating a directory is an effect: return the change for the caller to make" },
+  { path = "std::fs::create_dir_all", reason = "creating a directory is an effect: return the change for the caller to make" },
+  { path = "std::fs::remove_file", reason = "removing a file is an effect: return the change for the caller to make" },
+  { path = "std::fs::remove_dir", reason = "removing a directory is an effect: return the change for the caller to make" },
+  { path = "std::fs::remove_dir_all", reason = "removing a directory is an effect: return the change for the caller to make" },
+  { path = "std::fs::rename", reason = "moving a file is an effect: return the change for the caller to make" },
+  { path = "std::fs::copy", reason = "copying a file is an effect: return the change for the caller to make" },
+  { path = "std::fs::hard_link", reason = "linking a file is an effect: return the change for the caller to make" },
+  { path = "std::fs::set_permissions", reason = "changing permissions is an effect: return the change for the caller to make" },
+  { path = "std::path::Path::metadata", reason = "inspecting a path is an effect: take what the caller found" },
+  { path = "std::path::Path::symlink_metadata", reason = "inspecting a path is an effect: take what the caller found" },
+  { path = "std::path::Path::canonicalize", reason = "resolving a path on disk is an effect: take the resolved path from the caller" },
+  { path = "std::path::Path::read_link", reason = "reading a link is an effect: take its target from the caller" },
+  { path = "std::path::Path::read_dir", reason = "listing a directory is an effect: take the listing from the caller" },
+  { path = "std::path::Path::try_exists", reason = "probing a path is an effect: take what the caller found" },
+  { path = "std::path::Path::is_symlink", reason = "probing a path is an effect: take what the caller found" },
+  { path = "std::io::stdin", reason = "standard input is an effect: take what the caller read" },
+  { path = "std::io::stdout", reason = "standard output is an effect: return the text for the caller to write" },
+  { path = "std::io::stderr", reason = "standard error is an effect: return the text for the caller to write" },
+  { path = "std::process::abort", reason = "ending the process is an effect: return an error for the caller to act on" },
+  { path = "std::process::id", reason = "the process id is an effect: take it as a value from the caller" },
+  { path = "std::thread::spawn", reason = "starting a thread is an effect: leave concurrency to the caller" },
+  { path = "std::thread::scope", reason = "starting a thread is an effect: leave concurrency to the caller" },
+  { path = "std::thread::available_parallelism", reason = "reading the machine is an effect: take the count from the caller" },
+]
+
+# A compile-time query needs a live database or a committed `.sqlx` cache to
+# build; queries bind their parameters at runtime instead. These paths do not
+# resolve in a project without sqlx's macros feature, and allow-invalid keeps
+# clippy from warning about that.
+#
+# The log has one writer, logbook, whose crate root is the one sanction:
+# tracing's event macros are banned everywhere else. Span macros stay
+# allowed. Every crate depends on tracing through logbook, so these paths
+# always resolve.
+disallowed-macros = [
+  { path = "sqlx::query", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_as with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_as", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_as with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_scalar", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_scalar with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_unchecked", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_as with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_as_unchecked", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_as with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_scalar_unchecked", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_scalar with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_file", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_as with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_file_as", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_as with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_file_scalar", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_scalar with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_file_unchecked", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_as with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_file_as_unchecked", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_as with bound parameters", allow-invalid = true },
+  { path = "sqlx::query_file_scalar_unchecked", reason = "a compile-time query needs a live database or a committed .sqlx cache: use sqlx::query_scalar with bound parameters", allow-invalid = true },
+  # The log has one writer, logbook.
+  { path = "tracing::trace", reason = "logbook writes the log: report a failure with pure::fault::report, keep one quiet with pure::fault::quiet and its reason, or write anything else with pure::fault::note; a library calls logbook" },
+  { path = "tracing::debug", reason = "logbook writes the log: report a failure with pure::fault::report, keep one quiet with pure::fault::quiet and its reason, or write anything else with pure::fault::note; a library calls logbook" },
+  { path = "tracing::info", reason = "logbook writes the log: report a failure with pure::fault::report, keep one quiet with pure::fault::quiet and its reason, or write anything else with pure::fault::note; a library calls logbook" },
+  { path = "tracing::warn", reason = "logbook writes the log: report a failure with pure::fault::report, keep one quiet with pure::fault::quiet and its reason, or write anything else with pure::fault::note; a library calls logbook" },
+  { path = "tracing::error", reason = "logbook writes the log: report a failure with pure::fault::report, keep one quiet with pure::fault::quiet and its reason, or write anything else with pure::fault::note; a library calls logbook" },
+  { path = "tracing::event", reason = "logbook writes the log: report a failure with pure::fault::report, keep one quiet with pure::fault::quiet and its reason, or write anything else with pure::fault::note; a library calls logbook" },
+  # Printing writes to a standard stream, and a thread-local is mutable
+  # global state.
+  { path = "std::print", reason = "printing is an effect: return the text for the caller to write" },
+  { path = "std::println", reason = "printing is an effect: return the text for the caller to write" },
+  { path = "std::eprint", reason = "printing is an effect: return the text for the caller to write" },
+  { path = "std::eprintln", reason = "printing is an effect: return the text for the caller to write" },
+  { path = "std::dbg", reason = "dbg! prints to standard error: return the value, or assert on it in a test" },
+  { path = "std::thread_local", reason = "a thread-local is mutable global state: take the state as a value and return the new one" },
+]
+
+# Types that only exist to do I/O, run threads, share mutable state or
+# iterate in an order that changes from run to run.
+disallowed-types = [
+  { path = "std::fs::File", reason = "a file handle does I/O: take the contents from the caller, or return them for it to write" },
+  { path = "std::fs::OpenOptions", reason = "opening a file is an effect: return the change for the caller to make" },
+  { path = "std::process::Command", reason = "running a process is an effect: return the command for the caller to run" },
+  { path = "std::process::Child", reason = "a running process is an effect: take its outcome from the caller" },
+  { path = "std::net::TcpStream", reason = "a socket does I/O: take what the caller received, or return what to send" },
+  { path = "std::net::TcpListener", reason = "a socket does I/O: take what the caller received, or return what to send" },
+  { path = "std::net::UdpSocket", reason = "a socket does I/O: take what the caller received, or return what to send" },
+  # The Unix sockets do not exist when the crate builds for wasm, and
+  # allow-invalid keeps clippy from warning that they cannot be found.
+  { path = "std::os::unix::net::UnixStream", reason = "a socket does I/O: take what the caller received, or return what to send", allow-invalid = true },
+  { path = "std::os::unix::net::UnixListener", reason = "a socket does I/O: take what the caller received, or return what to send", allow-invalid = true },
+  { path = "std::os::unix::net::UnixDatagram", reason = "a socket does I/O: take what the caller received, or return what to send", allow-invalid = true },
+  { path = "std::thread::Builder", reason = "starting a thread is an effect: leave concurrency to the caller" },
+  { path = "std::thread::JoinHandle", reason = "a running thread is an effect: leave concurrency to the caller" },
+  { path = "std::sync::Mutex", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::RwLock", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::Condvar", reason = "waiting on another thread is an effect: leave concurrency to the caller" },
+  { path = "std::sync::Barrier", reason = "waiting on another thread is an effect: leave concurrency to the caller" },
+  { path = "std::sync::OnceLock", reason = "a global set at run time is shared mutable state: take the value from the caller" },
+  { path = "std::sync::LazyLock", reason = "a global set at run time is shared mutable state: take the value from the caller" },
+  { path = "std::sync::mpsc::Sender", reason = "a channel talks to another thread: return the message for the caller to send" },
+  { path = "std::sync::mpsc::SyncSender", reason = "a channel talks to another thread: return the message for the caller to send" },
+  { path = "std::sync::mpsc::Receiver", reason = "a channel talks to another thread: take the message from the caller" },
+  { path = "std::sync::atomic::AtomicBool", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicI8", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicI16", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicI32", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicI64", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicIsize", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicPtr", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicU8", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicU16", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicU32", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicU64", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::sync::atomic::AtomicUsize", reason = "shared mutable state: take the state as a value and return the new one" },
+  { path = "std::collections::HashMap", reason = "iteration order changes from run to run: use std::collections::BTreeMap" },
+  { path = "std::collections::HashSet", reason = "iteration order changes from run to run: use std::collections::BTreeSet" },
+  { path = "std::hash::RandomState", reason = "a random hasher changes iteration order from run to run: use std::collections::BTreeMap or BTreeSet" },
+]

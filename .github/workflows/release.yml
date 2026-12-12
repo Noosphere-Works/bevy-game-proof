@@ -1,0 +1,38 @@
+# np's release workflow. `np release` dispatches this file. The jobs live
+# in forge, at the latest forge release as of emit.
+name: Release
+
+on:
+    workflow_dispatch:
+        inputs:
+            target_sha:
+                description: Commit SHA resolved by np release
+                required: true
+            releases:
+                description: The pending releases at the commit, as JSON (written by np release)
+                required: true
+            title:
+                description: The run title np renders after `release`, each piece and version and the short commit
+                required: true
+
+run-name: release ${{ inputs.title }}
+
+jobs:
+    release:
+        uses: noosphere-works/forge/.github/workflows/release.yml@v0.1.23
+        with:
+            target_sha: ${{ inputs.target_sha }}
+            releases: ${{ inputs.releases }}
+            # From the repository's or organisation's Actions variables: a Nix
+            # binary cache, optional, and the runner labels (forge's README,
+            # Caches and runners).
+            nix_cache: ${{ vars.NP_NIX_CACHE }}
+            nix_cache_public_key: ${{ vars.NP_NIX_CACHE_PUBLIC_KEY }}
+            linux_runner: ${{ vars.NP_LINUX_RUNNER }}
+            macos_runner: ${{ vars.NP_MACOS_RUNNER }}
+            windows_runner: ${{ vars.NP_WINDOWS_RUNNER }}
+            linux_desktop_runner: ${{ vars.NP_LINUX_DESKTOP_RUNNER }}
+            free_runner_disk: ${{ vars.NP_FREE_RUNNER_DISK }}
+        permissions:
+            contents: write
+        secrets: inherit

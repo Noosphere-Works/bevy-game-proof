@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>game</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background-color: #000;
+      }
+
+      /* The game's window draws into this canvas and fits it to the page. */
+      #bevy {
+        display: block;
+        outline: none;
+        width: 100%;
+        height: 100%;
+      }
+    </style>
+  </head>
+
+  <body>
+    <noscript>game needs JavaScript.</noscript>
+    <canvas id="bevy">game needs a canvas.</canvas>
+
+    <script type="module">
+      // Browsers start every AudioContext suspended until the page gets input. Record each
+      // context the game creates and resume them all on the first input after it. This runs
+      // before the game loads, so it sees every context.
+      const contexts = [];
+      const inputs = [
+        "click",
+        "contextmenu",
+        "auxclick",
+        "dblclick",
+        "mousedown",
+        "mouseup",
+        "pointerup",
+        "touchend",
+        "keydown",
+        "keyup",
+      ];
+
+      self.AudioContext = new Proxy(self.AudioContext, {
+        construct(target, args) {
+          const context = new target(...args);
+          contexts.push(context);
+          return context;
+        },
+      });
+
+      function resume() {
+        let running = 0;
+
+        for (const context of contexts) {
+          if (context.state === "running") {
+            running++;
+          } else {
+            context.resume();
+          }
+        }
+
+        if (running === contexts.length) {
+          for (const input of inputs) {
+            document.removeEventListener(input, resume);
+          }
+        }
+      }
+
+      for (const input of inputs) {
+        document.addEventListener(input, resume);
+      }
+    </script>
+
+    <script type="module">
+      // winit leaves its event loop on the web by throwing this exception, which is normal; any
+      // other failure to start is an error.
+      import init from "./game.js";
+
+      init().catch((error) => {
+        if (!error.message.startsWith("Using exceptions for control flow")) {
+          throw error;
+        }
+      });
+    </script>
+  </body>
+</html>
